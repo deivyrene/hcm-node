@@ -18,17 +18,113 @@
  *                                          Huawei Technologies Co., Ltd.
  */
 
-import rp from "request-promise";
 import * as validator from "./validator";
+
+interface FetchRequestError {
+    response?: LowLevelResponse;
+    message: string;
+    error: { code: string };
+}
+
+function headersToPlainObject(headers: Headers): { [key: string]: string } {
+    const out: { [key: string]: string } = {};
+    headers.forEach((value, key) => {
+        out[key.toLowerCase()] = value;
+    });
+    return out;
+}
+
 async function send(options: HttpRequestConfig): Promise<HttpResponse> {
-    options.resolveWithFullResponse = true;
-    return rp(options)
-        .then(result => {
-            return Promise.resolve(createHttpResponse(result));
-        })
-        .catch(err => {
-            return Promise.reject(err);
+    const controller = new AbortController();
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    if (options.timeout != null && options.timeout > 0) {
+        timeoutId = setTimeout(() => controller.abort(), options.timeout);
+    }
+
+    try {
+        const headers = new Headers();
+        if (options.headers) {
+            for (const key of Object.keys(options.headers)) {
+                headers.set(key, options.headers[key]);
+            }
+        }
+
+        let body: string | Buffer | URLSearchParams | undefined;
+
+        if (options.form) {
+            const params = new URLSearchParams();
+            for (const key of Object.keys(options.form)) {
+                params.append(key, String((options.form as { [k: string]: unknown })[key]));
+            }
+            body = params;
+        } else if (options.body !== undefined) {
+            if (typeof options.body === "string") {
+                body = options.body;
+            } else if (Buffer.isBuffer(options.body)) {
+                body = options.body;
+            } else if (options.json === true) {
+                body = JSON.stringify(options.body);
+                if (!headers.has("Content-Type")) {
+                    headers.set("Content-Type", "application/json;charset=utf-8");
+                }
+            } else {
+                body = JSON.stringify(options.body);
+            }
+        }
+
+        const response = await fetch(options.uri, {
+            method: options.method,
+            headers,
+            body,
+            signal: controller.signal,
         });
+
+        const text = await response.text();
+        const headersPlain = headersToPlainObject(response.headers);
+
+        const lowLevel: LowLevelResponse = {
+            statusCode: response.status,
+            headers: headersPlain,
+            body: text,
+            request: options.uri,
+        };
+
+        if (!response.ok) {
+            const httpErr: FetchRequestError = {
+                response: {
+                    ...lowLevel,
+                    status: response.status,
+                },
+                message: response.statusText || `HTTP ${response.status}`,
+                error: { code: `HTTP_${response.status}` },
+            };
+            return Promise.reject(httpErr);
+        }
+
+        return createHttpResponse(lowLevel);
+    } catch (err: any) {
+        if (err && err.response) {
+            return Promise.reject(err);
+        }
+        if (err && err.name === "AbortError") {
+            return Promise.reject({
+                message: "The request timed out",
+                error: { code: "ETIMEDOUT" },
+            } as FetchRequestError);
+        }
+        const code =
+            (err && err.code) ||
+            (err && err.cause && err.cause.code) ||
+            "EFETCH";
+        return Promise.reject({
+            message: (err && err.message) || String(err),
+            error: { code },
+        } as FetchRequestError);
+    } finally {
+        if (timeoutId !== undefined) {
+            clearTimeout(timeoutId);
+        }
+    }
 }
 
 /**
@@ -118,6 +214,8 @@ export interface HttpResponse {
 
 interface LowLevelResponse {
     statusCode: number;
+    /** Same as statusCode; kept for retry logic compatibility. */
+    status?: number;
     headers: any;
     body: string;
     request: any;
@@ -193,10 +291,11 @@ export class HttpClient {
                 if (err.response) {
                     throw new Error(JSON.stringify(createHttpResponse(err.response)));
                 }
-                if (err.error.code === "ETIMEDOUT") {
+                if (err.error && err.error.code === "ETIMEDOUT") {
                     throw new Error(`Error while making request: ${err.message}.`);
                 }
-                throw new Error(`Error while making request: ${err.message}. Error code: ${err.error.code}`);
+                const code = err.error ? err.error.code : "UNKNOWN";
+                throw new Error(`Error while making request: ${err.message}. Error code: ${code}`);
             });
     }
 
@@ -221,10 +320,11 @@ export class HttpClient {
                 if (err.response) {
                     throw new Error(JSON.stringify(createHttpResponse(err.response)));
                 }
-                if (err.error.code === "ETIMEDOUT") {
+                if (err.error && err.error.code === "ETIMEDOUT") {
                     throw new Error(`Error while making request: ${err.message}.`);
                 }
-                throw new Error(`Error while making request: ${err.message}. Error code: ${err.error.code}`);
+                const code = err.error ? err.error.code : "UNKNOWN";
+                throw new Error(`Error while making request: ${err.message}. Error code: ${code}`);
             });
     }
 
@@ -299,11 +399,15 @@ export class HttpClient {
         }
         if (err.response) {
             const statusCodes = this.retry.statusCodes || [];
-            return statusCodes.indexOf(err.response.status) !== -1;
+            const status =
+                err.response.statusCode !== undefined
+                    ? err.response.statusCode
+                    : err.response.status;
+            return statusCodes.indexOf(status) !== -1;
         }
 
         const retryCodes = this.retry.ioErrorCodes || [];
-        return retryCodes.indexOf(err.error.code) !== -1;
+        return err.error && retryCodes.indexOf(err.error.code) !== -1;
     }
 }
 

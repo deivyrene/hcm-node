@@ -17,7 +17,6 @@
  * request method (sendWithRetry)
  *                                          Huawei Technologies Co., Ltd.
  */
-/// <reference types="node" />
 /**
  * Specifies how failing HTTP requests should be retried.
  */
@@ -96,7 +95,7 @@ export declare class HttpClient {
     private getRetryDelayMillis;
     private isRetryEligible;
 }
-export declare type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
+export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "HEAD";
 export interface HttpRequestConfig {
     method: HttpMethod;
     /** Target URL of the request. Should be a well-formed URL including protocol, hostname, port and path. */

@@ -14,15 +14,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
-    return new (P || (P = Promise))(function (resolve, reject) {
-        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
-        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
-        function step(result) { result.done ? resolve(result.value) : new P(function (resolve) { resolve(result.value); }).then(fulfilled, rejected); }
-        step((generator = generator.apply(thisArg, _arguments || [])).next());
-    });
-};
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.Messaging = void 0;
 const api_request_1 = require("../utils/api-request");
 const message_validator_1 = require("./message-validator");
 const SEND_METHOD = "POST";
@@ -32,49 +25,45 @@ class Messaging {
         this.authClient = auth;
         this._httpClient = new api_request_1.HttpClient(conf.retryConfig);
     }
-    send(message, validationOnly = false, dryRun = true) {
-        return __awaiter(this, void 0, void 0, function* () {
-            let request = {
-                validate_only: validationOnly,
-                message
-            };
-            if (!this.authClient) {
-                throw new Error("can't refresh token because getting auth client fail");
-            }
-            if (!this.authClient.token) {
-                yield this.authClient.refreshToken();
-            }
-            let result = yield this.sendRequest(request, dryRun);
-            if (result.code === api_request_1.TOKENTIMEOUTERR) {
-                yield this.authClient.refreshToken();
-                result = yield this.sendRequest(request, dryRun);
-            }
-            return result;
-        });
+    async send(message, validationOnly = false, dryRun = true) {
+        let request = {
+            validate_only: validationOnly,
+            message
+        };
+        if (!this.authClient) {
+            throw new Error("can't refresh token because getting auth client fail");
+        }
+        if (!this.authClient.token) {
+            await this.authClient.refreshToken();
+        }
+        let result = await this.sendRequest(request, dryRun);
+        if (result.code === api_request_1.TOKENTIMEOUTERR) {
+            await this.authClient.refreshToken();
+            result = await this.sendRequest(request, dryRun);
+        }
+        return result;
     }
-    sendRequest(req, dryRun) {
-        return __awaiter(this, void 0, void 0, function* () {
-            message_validator_1.validateMessage(req.message);
-            let option = {};
-            let url = this.config.messagingUrl ? this.config.messagingUrl : api_request_1.ENDPOINT;
-            option.uri = `${url}/${this.config.devappid}/messages:send`;
-            option.headers = {
-                "Content-Type": "application/json;charset=utf-8",
-                Authorization: `Bearer ${this.authClient.token}`
-            };
-            option.body = req;
-            option.method = SEND_METHOD;
-            option.json = true;
-            if (dryRun) {
-                return this._httpClient.sendWithRetry(option).then(res => {
-                    let data = res.data;
-                    return data;
-                });
-            }
-            return this._httpClient.send(option).then(res => {
+    async sendRequest(req, dryRun) {
+        (0, message_validator_1.validateMessage)(req.message);
+        let option = {};
+        let url = this.config.messagingUrl ? this.config.messagingUrl : api_request_1.ENDPOINT;
+        option.uri = `${url}/${this.config.devappid}/messages:send`;
+        option.headers = {
+            "Content-Type": "application/json;charset=utf-8",
+            Authorization: `Bearer ${this.authClient.token}`
+        };
+        option.body = req;
+        option.method = SEND_METHOD;
+        option.json = true;
+        if (dryRun) {
+            return this._httpClient.sendWithRetry(option).then(res => {
                 let data = res.data;
                 return data;
             });
+        }
+        return this._httpClient.send(option).then(res => {
+            let data = res.data;
+            return data;
         });
     }
 }

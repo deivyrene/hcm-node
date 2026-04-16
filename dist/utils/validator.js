@@ -15,6 +15,9 @@
  * limitations under the License.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.isNumber = isNumber;
+exports.isString = isString;
+exports.isNonEmptyString = isNonEmptyString;
 /**
  * Number check.
  *
@@ -24,7 +27,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 function isNumber(value) {
     return typeof value === "number" && !isNaN(value);
 }
-exports.isNumber = isNumber;
 /**
  * String check.
  *
@@ -34,7 +36,6 @@ exports.isNumber = isNumber;
 function isString(value) {
     return typeof value === "string";
 }
-exports.isString = isString;
 /**
  * Non-empty string check.
  *
@@ -44,5 +45,4 @@ exports.isString = isString;
 function isNonEmptyString(value) {
     return value !== "" && isString(value);
 }
-exports.isNonEmptyString = isNonEmptyString;
 //# sourceMappingURL=validator.js.map

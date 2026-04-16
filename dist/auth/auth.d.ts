@@ -5,8 +5,8 @@ export declare class AuthClient {
     private config;
     private _token;
     constructor(conf: HcmConfig);
-    readonly httpClient: HttpClient;
-    readonly token: string;
+    get httpClient(): HttpClient;
+    get token(): string;
     refreshToken(): Promise<string>;
 }
 //# sourceMappingURL=auth.d.ts.map

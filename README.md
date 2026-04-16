@@ -2,6 +2,8 @@
 
 Node.js package code encapsulates APIs of the HUAWEI Push Kit server.
 
+**Runtime:** Node.js **18+** (uses native `fetch` for HTTP).
+
 ## Installation
 
 ```bash

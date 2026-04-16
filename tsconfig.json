@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
-    "target": "es6",
+    "target": "es2020",
     "module": "commonjs",
+    "lib": ["es2020"],
     "rootDir": "src",
     "outDir": "dist",
     "sourceMap": true,
@@ -13,7 +14,6 @@
     "newLine": "lf",
     "types": ["node"]
   },
-  "files": ["./node_modules/@types/node/index.d.ts"],
   "include": ["src/**/*.ts"],
   "exclude": ["./node_modules", "./dist"]
 }

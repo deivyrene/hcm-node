@@ -18,38 +18,138 @@
  * request method (sendWithRetry)
  *                                          Huawei Technologies Co., Ltd.
  */
-var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
-    return new (P || (P = Promise))(function (resolve, reject) {
-        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
-        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
-        function step(result) { result.done ? resolve(result.value) : new P(function (resolve) { resolve(result.value); }).then(fulfilled, rejected); }
-        step((generator = generator.apply(thisArg, _arguments || [])).next());
-    });
-};
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
-var __importStar = (this && this.__importStar) || function (mod) {
-    if (mod && mod.__esModule) return mod;
-    var result = {};
-    if (mod != null) for (var k in mod) if (Object.hasOwnProperty.call(mod, k)) result[k] = mod[k];
-    result["default"] = mod;
-    return result;
-};
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
-const request_promise_1 = __importDefault(require("request-promise"));
+exports.TOKENFAILEDERR = exports.TOKENTIMEOUTERR = exports.ENDPOINT = exports.HttpClient = void 0;
+exports.defaultRetryConfig = defaultRetryConfig;
 const validator = __importStar(require("./validator"));
-function send(options) {
-    return __awaiter(this, void 0, void 0, function* () {
-        options.resolveWithFullResponse = true;
-        return request_promise_1.default(options)
-            .then(result => {
-            return Promise.resolve(createHttpResponse(result));
-        })
-            .catch(err => {
-            return Promise.reject(err);
-        });
+function headersToPlainObject(headers) {
+    const out = {};
+    headers.forEach((value, key) => {
+        out[key.toLowerCase()] = value;
     });
+    return out;
+}
+async function send(options) {
+    const controller = new AbortController();
+    let timeoutId;
+    if (options.timeout != null && options.timeout > 0) {
+        timeoutId = setTimeout(() => controller.abort(), options.timeout);
+    }
+    try {
+        const headers = new Headers();
+        if (options.headers) {
+            for (const key of Object.keys(options.headers)) {
+                headers.set(key, options.headers[key]);
+            }
+        }
+        let body;
+        if (options.form) {
+            const params = new URLSearchParams();
+            for (const key of Object.keys(options.form)) {
+                params.append(key, String(options.form[key]));
+            }
+            body = params;
+        }
+        else if (options.body !== undefined) {
+            if (typeof options.body === "string") {
+                body = options.body;
+            }
+            else if (Buffer.isBuffer(options.body)) {
+                body = options.body;
+            }
+            else if (options.json === true) {
+                body = JSON.stringify(options.body);
+                if (!headers.has("Content-Type")) {
+                    headers.set("Content-Type", "application/json;charset=utf-8");
+                }
+            }
+            else {
+                body = JSON.stringify(options.body);
+            }
+        }
+        const response = await fetch(options.uri, {
+            method: options.method,
+            headers,
+            body,
+            signal: controller.signal,
+        });
+        const text = await response.text();
+        const headersPlain = headersToPlainObject(response.headers);
+        const lowLevel = {
+            statusCode: response.status,
+            headers: headersPlain,
+            body: text,
+            request: options.uri,
+        };
+        if (!response.ok) {
+            const httpErr = {
+                response: {
+                    ...lowLevel,
+                    status: response.status,
+                },
+                message: response.statusText || `HTTP ${response.status}`,
+                error: { code: `HTTP_${response.status}` },
+            };
+            return Promise.reject(httpErr);
+        }
+        return createHttpResponse(lowLevel);
+    }
+    catch (err) {
+        if (err && err.response) {
+            return Promise.reject(err);
+        }
+        if (err && err.name === "AbortError") {
+            return Promise.reject({
+                message: "The request timed out",
+                error: { code: "ETIMEDOUT" },
+            });
+        }
+        const code = (err && err.code) ||
+            (err && err.cause && err.cause.code) ||
+            "EFETCH";
+        return Promise.reject({
+            message: (err && err.message) || String(err),
+            error: { code },
+        });
+    }
+    finally {
+        if (timeoutId !== undefined) {
+            clearTimeout(timeoutId);
+        }
+    }
 }
 /**
  * Default retry configuration for HTTP requests. Retries up to 4 times on connection reset and timeout errors
@@ -65,7 +165,6 @@ function defaultRetryConfig() {
         maxDelayInMillis: 60 * 1000
     };
 }
-exports.defaultRetryConfig = defaultRetryConfig;
 /**
  * Ensures that the given RetryConfig object is valid.
  *
@@ -139,21 +238,20 @@ class HttpClient {
      * @param {HttpRequest} config HTTP request to be sent.
      * @return {Promise<HttpResponse>} A promise that resolves with the response details.
      */
-    send(config) {
-        return __awaiter(this, void 0, void 0, function* () {
-            return send(config)
-                .then(resp => {
-                return resp;
-            })
-                .catch(err => {
-                if (err.response) {
-                    throw new Error(JSON.stringify(createHttpResponse(err.response)));
-                }
-                if (err.error.code === "ETIMEDOUT") {
-                    throw new Error(`Error while making request: ${err.message}.`);
-                }
-                throw new Error(`Error while making request: ${err.message}. Error code: ${err.error.code}`);
-            });
+    async send(config) {
+        return send(config)
+            .then(resp => {
+            return resp;
+        })
+            .catch(err => {
+            if (err.response) {
+                throw new Error(JSON.stringify(createHttpResponse(err.response)));
+            }
+            if (err.error && err.error.code === "ETIMEDOUT") {
+                throw new Error(`Error while making request: ${err.message}.`);
+            }
+            const code = err.error ? err.error.code : "UNKNOWN";
+            throw new Error(`Error while making request: ${err.message}. Error code: ${code}`);
         });
     }
     /**
@@ -162,38 +260,35 @@ class HttpClient {
      * @param {HttpRequest} config HTTP request to be sent.
      * @return {Promise<HttpResponse>} A promise that resolves with the response details.
      */
-    sendWithRetry(config, retryAttempts = 0) {
-        return __awaiter(this, void 0, void 0, function* () {
-            return send(config)
-                .then(resp => {
-                return resp;
-            })
-                .catch(err => {
-                const [delayMillis, canRetry] = this.getRetryDelayMillis(retryAttempts, err);
-                if (canRetry && delayMillis <= this.retry.maxDelayInMillis) {
-                    return this.waitForRetry(delayMillis).then(() => {
-                        return this.sendWithRetry(config, retryAttempts + 1);
-                    });
-                }
-                if (err.response) {
-                    throw new Error(JSON.stringify(createHttpResponse(err.response)));
-                }
-                if (err.error.code === "ETIMEDOUT") {
-                    throw new Error(`Error while making request: ${err.message}.`);
-                }
-                throw new Error(`Error while making request: ${err.message}. Error code: ${err.error.code}`);
-            });
-        });
-    }
-    waitForRetry(delayMillis) {
-        return __awaiter(this, void 0, void 0, function* () {
-            if (delayMillis > 0) {
-                return new Promise(resolve => {
-                    setTimeout(resolve, delayMillis);
+    async sendWithRetry(config, retryAttempts = 0) {
+        return send(config)
+            .then(resp => {
+            return resp;
+        })
+            .catch(err => {
+            const [delayMillis, canRetry] = this.getRetryDelayMillis(retryAttempts, err);
+            if (canRetry && delayMillis <= this.retry.maxDelayInMillis) {
+                return this.waitForRetry(delayMillis).then(() => {
+                    return this.sendWithRetry(config, retryAttempts + 1);
                 });
             }
-            return Promise.resolve();
+            if (err.response) {
+                throw new Error(JSON.stringify(createHttpResponse(err.response)));
+            }
+            if (err.error && err.error.code === "ETIMEDOUT") {
+                throw new Error(`Error while making request: ${err.message}.`);
+            }
+            const code = err.error ? err.error.code : "UNKNOWN";
+            throw new Error(`Error while making request: ${err.message}. Error code: ${code}`);
         });
+    }
+    async waitForRetry(delayMillis) {
+        if (delayMillis > 0) {
+            return new Promise(resolve => {
+                setTimeout(resolve, delayMillis);
+            });
+        }
+        return Promise.resolve();
     }
     /**
      * Parses the Retry-After HTTP header as a milliseconds value. Return value is negative if the Retry-After header
@@ -215,7 +310,7 @@ class HttpClient {
             return 0;
         }
         const backOffFactor = this.retry.backOffFactor || 0;
-        const delayInSeconds = Math.pow(2, retryAttempts) * backOffFactor;
+        const delayInSeconds = 2 ** retryAttempts * backOffFactor;
         return Math.min(delayInSeconds * 1000, this.retry.maxDelayInMillis);
     }
     /**
@@ -250,10 +345,13 @@ class HttpClient {
         }
         if (err.response) {
             const statusCodes = this.retry.statusCodes || [];
-            return statusCodes.indexOf(err.response.status) !== -1;
+            const status = err.response.statusCode !== undefined
+                ? err.response.statusCode
+                : err.response.status;
+            return statusCodes.indexOf(status) !== -1;
         }
         const retryCodes = this.retry.ioErrorCodes || [];
-        return retryCodes.indexOf(err.error.code) !== -1;
+        return err.error && retryCodes.indexOf(err.error.code) !== -1;
     }
 }
 exports.HttpClient = HttpClient;
